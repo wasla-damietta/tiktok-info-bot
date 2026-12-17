@@ -107,6 +107,11 @@ def load_state():
 
 
 def save_state(st):
+    # Heartbeat: a commit at least every ~20 days keeps the scheduled workflow
+    # from being disabled for repository inactivity.
+    now = int(time.time())
+    if now - int(st.get("heartbeat") or 0) > 20 * 86400:
+        st["heartbeat"] = now
     st["seen"] = [str(x) for x in st["seen"][-SEEN_KEEP:]]
     with open(STATE_PATH, "w", encoding="utf-8") as f:
         json.dump(st, f, ensure_ascii=False, indent=1, sort_keys=True)
