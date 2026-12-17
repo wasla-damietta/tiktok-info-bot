@@ -9,10 +9,6 @@ on:
         description: "TikTok username to fetch without replying (checks the data source)"
         required: false
         default: ""
-      whoami:
-        description: "log the bot username"
-        required: false
-        default: ""
 
 permissions:
   contents: write
@@ -36,7 +32,6 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           SELFTEST: ${{ github.event.inputs.selftest }}
-          WHOAMI: ${{ github.event.inputs.whoami }}
         run: python bot.py
 
       - name: Save update offset
