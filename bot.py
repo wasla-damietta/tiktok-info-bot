@@ -366,7 +366,19 @@ def process(update, st):
         st["seen"].append(str(uid))
 
 
+def selftest(username):
+    """Fetch one profile and log counts only (no usernames, no chat), then stop."""
+    profile = fetch_profile(username)
+    posts = fetch_posts(profile["username"])
+    region = fetch_region(profile["username"], posts[0]["id"] if posts else None)
+    log("selftest ok: followers=%d videos=%d posts=%d region=%s"
+        % (profile["followers"], profile["videos"], len(posts), region or "none"))
+    return 0
+
+
 def main():
+    if os.environ.get("SELFTEST"):
+        return selftest(os.environ["SELFTEST"].strip())
     if not TOKEN:
         print("BOT_TOKEN is missing", file=sys.stderr)
         return 2
