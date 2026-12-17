@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      selftest:
+        description: "TikTok username to fetch without replying (checks the data source)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -26,6 +31,7 @@ jobs:
       - name: Poll Telegram and answer
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          SELFTEST: ${{ github.event.inputs.selftest }}
         run: python bot.py
 
       - name: Save update offset
