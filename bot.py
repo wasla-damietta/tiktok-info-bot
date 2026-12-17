@@ -27,8 +27,8 @@ DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 MOBILE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) "
              "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1")
 
-POLL_BUDGET = 100          # seconds one workflow run keeps polling
-LONG_POLL = 20             # seconds Telegram holds an empty getUpdates call
+POLL_BUDGET = 270          # seconds one run keeps polling, so replies are instant while it is alive
+LONG_POLL = 30             # seconds Telegram holds an empty getUpdates call
 MAX_POSTS = 5
 SEEN_KEEP = 400
 
