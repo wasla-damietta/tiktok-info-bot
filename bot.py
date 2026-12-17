@@ -219,6 +219,53 @@ def fetch_posts(username):
     return posts
 
 
+COUNTRY_AR = {
+    "EG": "مصر", "SA": "السعودية", "AE": "الإمارات", "KW": "الكويت", "QA": "قطر",
+    "BH": "البحرين", "OM": "عمان", "JO": "الأردن", "LB": "لبنان", "SY": "سوريا",
+    "IQ": "العراق", "MA": "المغرب", "DZ": "الجزائر", "TN": "تونس", "LY": "ليبيا",
+    "SD": "السودان", "YE": "اليمن", "PS": "فلسطين", "US": "أمريكا", "GB": "بريطانيا",
+    "DE": "ألمانيا", "FR": "فرنسا", "IT": "إيطاليا", "ES": "إسبانيا", "TR": "تركيا",
+    "IN": "الهند", "CA": "كندا", "AU": "أستراليا", "BR": "البرازيل", "JP": "اليابان",
+    "KR": "كوريا الجنوبية", "CN": "الصين", "RU": "روسيا", "NL": "هولندا",
+    "SE": "السويد", "ID": "إندونيسيا", "PK": "باكستان", "NG": "نيجيريا",
+    "KE": "كينيا", "MX": "المكسيك", "AR": "الأرجنتين", "PT": "البرتغال",
+}
+
+
+def country_label(code):
+    code = (code or "").strip().upper()
+    if not code:
+        return None
+    name = COUNTRY_AR.get(code)
+    return "%s (%s)" % (code, name) if name else code
+
+
+def fetch_region(username, video_id):
+    """TikTok's recorded region for the account, from a public video page.
+
+    The profile page only carries the *viewer's* region, and /api/user/detail
+    answers empty without a browser signature, so this reads the newest video's
+    itemStruct.locationCreated: the region TikTok itself stores for the account.
+    """
+    if not video_id:
+        return None
+    url = "https://www.tiktok.com/@%s/video/%s?lang=en" % (
+        urllib.parse.quote(username), urllib.parse.quote(str(video_id)))
+    try:
+        html = http_get(url)
+    except Exception:
+        return None
+    data = script_json(html, "__UNIVERSAL_DATA_FOR_REHYDRATION__")
+    if not data:
+        return None
+    scope = data.get("__DEFAULT_SCOPE__") or {}
+    item = ((scope.get("webapp.video-detail") or {}).get("itemInfo") or {}).get("itemStruct") or {}
+    code = item.get("locationCreated")
+    if isinstance(code, str) and re.fullmatch(r"[A-Za-z]{2}", code.strip()):
+        return code.strip().upper()
+    return None
+
+
 def human(n):
     n = int(n or 0)
     if n >= 1_000_000_000:
@@ -230,8 +277,10 @@ def human(n):
     return str(n)
 
 
-def profile_message(p, posts):
+def profile_message(p, posts, region=None):
     lines = []
+    country = country_label(region)
+    lines.append("🌍 البلد: %s" % country if country else "🌍 البلد: مش ظاهر من الصفحة العامة")
     title = "📊 @%s" % p["username"]
     if p["verified"]:
         title += " ✅"
@@ -248,7 +297,6 @@ def profile_message(p, posts):
     lines.append("🎬 الفيديوهات: %s" % human(p["videos"]))
     if p["following"]:
         lines.append("➡️ بيتابع: %s" % human(p["following"]))
-    lines.append("🌍 البلد: مش متاح علنًا (تيك توك مش بيظهره من غير تسجيل دخول)")
     if p["private"]:
         lines.append("🔒 حساب خاص")
     if p["link"]:
@@ -297,7 +345,8 @@ def handle_text(chat_id, text):
         send_message(chat_id, "تيك توك مردّش دلوقتي. جرّب تاني بعد شوية.")
         return
     posts = fetch_posts(profile["username"])
-    send_message(chat_id, profile_message(profile, posts))
+    region = fetch_region(profile["username"], posts[0]["id"] if posts else None)
+    send_message(chat_id, profile_message(profile, posts, region))
     log("answered one profile lookup (posts=%d)" % len(posts))
 
 
