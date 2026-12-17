@@ -391,9 +391,6 @@ def main():
         print("getMe error: %s" % type(e).__name__, file=sys.stderr)
         return 3
     log("token ok")
-    if os.environ.get("WHOAMI"):
-        me_info = me.get("result") or {}
-        log("whoami: bot=%s name=%s" % (me_info.get("username"), me_info.get("first_name")))
 
     st = load_state()
     started = time.time()
