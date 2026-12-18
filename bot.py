@@ -178,6 +178,13 @@ def fetch_profile(username):
         "videos": int(stats.get("videoCount") or 0),
         "link": (user.get("bioLink") or {}).get("link") or "",
         "url": "https://www.tiktok.com/@%s" % (user.get("uniqueId") or username),
+        "language": user.get("language") or "",
+        "created": int(user.get("createTime") or 0),
+        "download": user.get("downloadSetting"),
+        "duet": user.get("duetSetting"),
+        "stitch": user.get("stitchSetting"),
+        "comment": user.get("commentSetting"),
+        "shop": bool((user.get("commerceUserInfo") or {}).get("commerceUser")) or bool(user.get("ttSeller")),
     }
 
 
@@ -232,6 +239,36 @@ COUNTRY_AR = {
 }
 
 
+def flag(code):
+    code = (code or "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", code):
+        return ""
+    return "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in code)
+
+
+def created_date(ts):
+    try:
+        return datetime.utcfromtimestamp(int(ts)).strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+
+
+def setting_label(v):
+    """TikTok's own flags: 0 = everyone, 1 = friends, anything else = off."""
+    if v is None:
+        return "مش معروف"
+    if v == 0:
+        return "مسموح للكل"
+    if v == 1:
+        return "الأصدقاء بس"
+    return "مقفول (%s)" % v
+
+
+def email_from(text):
+    m = re.search(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", text or "")
+    return m.group(0) if m else ""
+
+
 def country_label(code):
     code = (code or "").strip().upper()
     if not code:
@@ -279,8 +316,14 @@ def human(n):
 
 def profile_message(p, posts, region=None):
     lines = []
-    country = country_label(region)
-    lines.append("🌍 البلد: %s" % country if country else "🌍 البلد: مش ظاهر من الصفحة العامة")
+    code = (region or "").strip().upper()
+    country = country_label(code)
+    if country:
+        lines.append("🌍 البلد: %s %s" % (code, flag(code)))
+        if COUNTRY_AR.get(code):
+            lines.append("   (%s)" % COUNTRY_AR[code])
+    else:
+        lines.append("🌍 البلد: مش ظاهر من الصفحة العامة")
     title = "📊 @%s" % p["username"]
     if p["verified"]:
         title += " ✅"
@@ -289,16 +332,27 @@ def profile_message(p, posts, region=None):
         lines.append("👤 الاسم: %s" % p["nickname"])
     if p["bio"]:
         bio = p["bio"]
-        if len(bio) > 200:
-            bio = bio[:197] + "..."
+        if len(bio) > 220:
+            bio = bio[:217] + "..."
         lines.append("📝 البايو: %s" % bio)
+    mail = email_from(p["bio"])
+    if mail:
+        lines.append("📧 الإيميل في البايو: %s" % mail)
+    if p.get("language"):
+        lines.append("🗣 اللغة: %s" % p["language"])
+    if p.get("created"):
+        lines.append("📅 الحساب اتعمل: %s" % created_date(p["created"]))
     lines.append("👥 المتابعين: %s" % human(p["followers"]))
     lines.append("❤️ الإعجابات: %s" % human(p["likes"]))
     lines.append("🎬 الفيديوهات: %s" % human(p["videos"]))
     if p["following"]:
         lines.append("➡️ بيتابع: %s" % human(p["following"]))
-    if p["private"]:
-        lines.append("🔒 حساب خاص")
+    lines.append("🔒 الحساب: %s" % ("خاص" if p["private"] else "عام"))
+    lines.append("⬇️ التحميل: %s" % setting_label(p.get("download")))
+    lines.append("🎭 الدويتو: %s" % setting_label(p.get("duet")))
+    lines.append("✂️ الستيتش: %s" % setting_label(p.get("stitch")))
+    lines.append("💬 التعليقات: %s" % setting_label(p.get("comment")))
+    lines.append("🛒 متجر/بائع: %s" % ("آه" if p.get("shop") else "لأ"))
     if p["link"]:
         lines.append("🔗 لينك في البايو: %s" % p["link"])
     lines.append("🔗 الحساب: %s" % p["url"])
@@ -366,13 +420,33 @@ def process(update, st):
         st["seen"].append(str(uid))
 
 
+def probe_alt_sources(username):
+    """Log which public TikTok sources answer from this machine (Actions runner)."""
+    u = urllib.parse.quote(username)
+    for name, url in [
+        ("tikwm", "https://tikwm.com/api/user/info?unique_id=%s" % u),
+        ("oembed", "https://www.tiktok.com/oembed?url=https://www.tiktok.com/@%s" % u),
+    ]:
+        try:
+            body = http_get(url)
+        except Exception as e:
+            log("probe %s: failed %s" % (name, type(e).__name__))
+            continue
+        keys = [k for k in ("region", "language", "createTime", "verified", "uniqueId", "followerCount")
+                if '"%s"' % k in body]
+        log("probe %s: len=%d keys=%s" % (name, len(body), ",".join(keys) or "none"))
+
+
 def selftest(username):
     """Fetch one profile and log counts only (no usernames, no chat), then stop."""
+    probe_alt_sources(username)
     profile = fetch_profile(username)
     posts = fetch_posts(profile["username"])
     region = fetch_region(profile["username"], posts[0]["id"] if posts else None)
-    log("selftest ok: followers=%d videos=%d posts=%d region=%s"
-        % (profile["followers"], profile["videos"], len(posts), region or "none"))
+    log("selftest ok: followers=%d videos=%d posts=%d region=%s lang=%s created=%s shop=%s"
+        % (profile["followers"], profile["videos"], len(posts), region or "none",
+           profile.get("language") or "-", created_date(profile.get("created")) or "-",
+           profile.get("shop")))
     return 0
 
 
