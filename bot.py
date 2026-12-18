@@ -35,10 +35,11 @@ SEEN_KEEP = 400
 START_TEXT = """أهلاً 👋
 أنا بوت معلومات تيك توك.
 ابعتلي اسم حساب (مثال: nasa أو @nasa) أو لينك البروفايل، وأجبلك:
-• الاسم والبايو
-• المتابعين والإعجابات
-• عدد الفيديوهات
-• آخر المنشورات
+• البلد واللغة
+• تاريخ إنشاء الحساب
+• الاسم والبايو (والإيميل لو في البايو)
+• المتابعين والإعجابات وعدد الفيديوهات
+• إعدادات التحميل والدويتو والتعليقات
 
 /help للأوامر"""
 
@@ -188,24 +189,28 @@ def fetch_profile(username):
     }
 
 
-def fetch_posts(username):
-    """Latest public videos from the creator embed page (no login needed)."""
+def latest_video_id(username):
+    """Newest public video id from the creator embed page.
+
+    Used only to read the account region from that video's page; nothing about
+    the video itself is shown to the user.
+    """
     url = "https://www.tiktok.com/embed/@%s" % urllib.parse.quote(username)
     try:
         html = http_get(url, ua=MOBILE_UA)
     except Exception:
-        return []
+        return None
     data = script_json(html, "__FRONTITY_CONNECT_STATE__")
     if not data:
-        return []
+        return None
     found = []
 
     def walk(node):
-        if len(found) >= MAX_POSTS:
+        if found:
             return
         if isinstance(node, dict):
             if "authorUniqueId" in node and "playCount" in node and node.get("id"):
-                found.append(node)
+                found.append(node["id"])
                 return
             for v in node.values():
                 walk(v)
@@ -214,16 +219,7 @@ def fetch_posts(username):
                 walk(v)
 
     walk(data)
-    posts = []
-    for p in found[:MAX_POSTS]:
-        desc = " ".join((p.get("desc") or "").split())
-        posts.append({
-            "id": p.get("id"),
-            "desc": desc,
-            "views": int(p.get("playCount") or 0),
-            "url": "https://www.tiktok.com/@%s/video/%s" % (username, p.get("id")),
-        })
-    return posts
+    return found[0] if found else None
 
 
 COUNTRY_AR = {
@@ -314,7 +310,7 @@ def human(n):
     return str(n)
 
 
-def profile_message(p, posts, region=None):
+def profile_message(p, region=None):
     lines = []
     code = (region or "").strip().upper()
     country = country_label(code)
@@ -356,17 +352,6 @@ def profile_message(p, posts, region=None):
     if p["link"]:
         lines.append("🔗 لينك في البايو: %s" % p["link"])
     lines.append("🔗 الحساب: %s" % p["url"])
-    if posts:
-        lines.append("")
-        lines.append("آخر المنشورات:")
-        for i, v in enumerate(posts, 1):
-            desc = v["desc"] or "(من غير وصف)"
-            if len(desc) > 90:
-                desc = desc[:87] + "..."
-            lines.append("%d) %s\n   👁 %s مشاهدة — %s" % (i, desc, human(v["views"]), v["url"]))
-    else:
-        lines.append("")
-        lines.append("آخر المنشورات: مش ظاهرة دلوقتي")
     return "\n".join(lines)
 
 
@@ -398,10 +383,9 @@ def handle_text(chat_id, text):
         log("profile fetch failed: %s" % type(e).__name__)
         send_message(chat_id, "تيك توك مردّش دلوقتي. جرّب تاني بعد شوية.")
         return
-    posts = fetch_posts(profile["username"])
-    region = fetch_region(profile["username"], posts[0]["id"] if posts else None)
-    send_message(chat_id, profile_message(profile, posts, region))
-    log("answered one profile lookup (posts=%d)" % len(posts))
+    region = fetch_region(profile["username"], latest_video_id(profile["username"]))
+    send_message(chat_id, profile_message(profile, region))
+    log("answered one profile lookup")
 
 
 def process(update, st):
@@ -441,10 +425,9 @@ def selftest(username):
     """Fetch one profile and log counts only (no usernames, no chat), then stop."""
     probe_alt_sources(username)
     profile = fetch_profile(username)
-    posts = fetch_posts(profile["username"])
-    region = fetch_region(profile["username"], posts[0]["id"] if posts else None)
-    log("selftest ok: followers=%d videos=%d posts=%d region=%s lang=%s created=%s shop=%s"
-        % (profile["followers"], profile["videos"], len(posts), region or "none",
+    region = fetch_region(profile["username"], latest_video_id(profile["username"]))
+    log("selftest ok: followers=%d videos=%d region=%s lang=%s created=%s shop=%s"
+        % (profile["followers"], profile["videos"], region or "none",
            profile.get("language") or "-", created_date(profile.get("created")) or "-",
            profile.get("shop")))
     return 0
