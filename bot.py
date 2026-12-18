@@ -480,7 +480,9 @@ def main():
             continue
         updates = res.get("result") or []
         if not updates:
-            break
+            # Nothing waiting: keep the run alive and listening until the budget
+            # is spent, so a reply never waits for the next run to start.
+            continue
         for update in updates:
             uid = str(update.get("update_id"))
             if uid in st["seen"]:
