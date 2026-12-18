@@ -429,6 +429,9 @@ def selftest(username):
     probe_alt_sources(username)
     profile = fetch_profile(username)
     region = fetch_region(profile["username"], latest_video_id(profile["username"]))
+    msg = profile_message(profile, region)
+    log("selftest card: len=%d has_id=%s has_posts_section=%s"
+        % (len(msg), "🆔" in msg, "آخر المنشورات" in msg))
     log("selftest ok: followers=%d videos=%d region=%s lang=%s created=%s shop=%s"
         % (profile["followers"], profile["videos"], region or "none",
            profile.get("language") or "-", created_date(profile.get("created")) or "-",
