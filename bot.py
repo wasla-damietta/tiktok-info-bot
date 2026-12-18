@@ -319,9 +319,9 @@ def profile_message(p, posts, region=None):
     code = (region or "").strip().upper()
     country = country_label(code)
     if country:
-        lines.append("🌍 البلد: %s %s" % (code, flag(code)))
-        if COUNTRY_AR.get(code):
-            lines.append("   (%s)" % COUNTRY_AR[code])
+        name_ar = COUNTRY_AR.get(code)
+        lines.append("🌍 البلد: %s" % (
+            "%s %s (%s)" % (name_ar, flag(code), code) if name_ar else "%s %s" % (code, flag(code))))
     else:
         lines.append("🌍 البلد: مش ظاهر من الصفحة العامة")
     title = "📊 @%s" % p["username"]
