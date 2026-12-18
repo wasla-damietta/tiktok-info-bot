@@ -25,16 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Poll Telegram and answer
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          SELFTEST: ${{ github.event.inputs.selftest }}
-        run: python bot.py
-
       - name: Chain the next run
         # GitHub's cron is best-effort and can be hours late. Each run starts the
         # next one, so the bot is effectively always listening; the cron above is
@@ -49,6 +39,16 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$REPO/actions/workflows/bot.yml/dispatches" \
             -d '{"ref":"main"}'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Poll Telegram and answer
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          SELFTEST: ${{ github.event.inputs.selftest }}
+        run: python bot.py
 
       - name: Save update offset
         run: |
