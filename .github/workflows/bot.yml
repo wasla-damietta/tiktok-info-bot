@@ -60,4 +60,15 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add state.json
           git commit -m "state: update offset [skip ci]"
-          git push
+          # Two runs can overlap, so another commit may have landed meanwhile.
+          # Rebase and keep our own state.json (the newest offset wins).
+          for i in 1 2 3 4 5; do
+            if git pull --rebase --autostash -X theirs origin main && git push; then
+              echo "state saved"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          echo "state save failed"
+          exit 1
