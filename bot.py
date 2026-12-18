@@ -169,6 +169,7 @@ def fetch_profile(username):
     stats = info.get("stats") or {}
     return {
         "username": user.get("uniqueId") or username,
+        "id": str(user.get("id") or ""),
         "nickname": user.get("nickname") or "",
         "bio": (user.get("signature") or "").strip(),
         "verified": bool(user.get("verified")),
@@ -324,6 +325,8 @@ def profile_message(p, region=None):
     if p["verified"]:
         title += " ✅"
     lines.append(title)
+    if p.get("id"):
+        lines.append("🆔 المعرف: %s" % p["id"])
     if p["nickname"] and p["nickname"].lower() != p["username"].lower():
         lines.append("👤 الاسم: %s" % p["nickname"])
     if p["bio"]:
