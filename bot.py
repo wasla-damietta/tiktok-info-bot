@@ -445,13 +445,17 @@ def main():
     if not TOKEN:
         print("BOT_TOKEN is missing", file=sys.stderr)
         return 2
-    try:
-        me = tg("getMe")
-        if not me.get("ok"):
-            print("getMe failed", file=sys.stderr)
-            return 3
-    except Exception as e:
-        print("getMe error: %s" % type(e).__name__, file=sys.stderr)
+    me = None
+    for attempt in range(3):
+        try:
+            me = tg("getMe")
+            if me.get("ok"):
+                break
+        except Exception as e:
+            log("getMe attempt %d failed: %s" % (attempt + 1, type(e).__name__))
+        time.sleep(5)
+    if not me or not me.get("ok"):
+        print("getMe failed after 3 attempts", file=sys.stderr)
         return 3
     log("token ok")
 
