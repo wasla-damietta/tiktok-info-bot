@@ -1,0 +1,65 @@
+name: watchdog
+
+# Restarts the bot's self-chain when it stops. GitHub's own cron is unreliable
+# (it fired about once an hour here), so this checks every 15 minutes and only
+# acts when nothing is running and the queue has gone stale.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restart the chain if it is dead
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          api="https://api.github.com/repos/$REPO/actions"
+          runs=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs?per_page=15")
+
+          active=$(echo "$runs" | jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting")] | length')
+          inprog=$(echo "$runs" | jq '[.workflow_runs[] | select(.status=="in_progress")] | length')
+          echo "active=$active in_progress=$inprog"
+
+          dispatch() {
+            curl -s -o /dev/null -w "dispatch: %{http_code}\n" -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "$api/workflows/bot.yml/dispatches" -d '{"ref":"main"}'
+          }
+
+          if [ "$active" -eq 0 ]; then
+            echo "nothing running: restarting the chain"
+            dispatch
+            exit 0
+          fi
+
+          # A run is queued but nothing is executing: normal for a few seconds
+          # between runs, a stuck queue after several minutes.
+          if [ "$inprog" -eq 0 ]; then
+            oldest=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="queued") | .created_at] | min // empty')
+            if [ -n "$oldest" ]; then
+              age=$(( $(date -u +%s) - $(date -u -d "$oldest" +%s) ))
+              echo "queued for ${age}s"
+              if [ "$age" -gt 420 ]; then
+                stale=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="queued") | .id] | .[0]')
+                echo "cancelling stale queued run $stale"
+                curl -s -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$stale/cancel"
+                sleep 5
+                dispatch
+              fi
+            fi
+          fi
