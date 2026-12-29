@@ -1,8 +1,8 @@
 name: watchdog
 
 # Restarts the bot's self-chain when it stops. GitHub's own cron is unreliable
-# (it fired about once an hour here), so this checks every 15 minutes and only
-# acts when nothing is running and the queue has gone stale.
+# (it fired about once an hour here), so this checks every 15 minutes and acts
+# only when the newest finished run is old enough that the chain is clearly dead.
 
 on:
   schedule:
@@ -27,11 +27,16 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           api="https://api.github.com/repos/$REPO/actions"
-          runs=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs?per_page=15")
+          runs=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs?per_page=20")
 
-          active=$(echo "$runs" | jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting")] | length')
-          inprog=$(echo "$runs" | jq '[.workflow_runs[] | select(.status=="in_progress")] | length')
-          echo "active=$active in_progress=$inprog"
+          last=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="completed")] | sort_by(.updated_at) | last | .updated_at // empty')
+          if [ -z "$last" ]; then
+            echo "no completed run found"
+            age=999999
+          else
+            age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+          fi
+          echo "newest completed run ended ${age}s ago"
 
           dispatch() {
             curl -s -o /dev/null -w "dispatch: %{http_code}\n" -X POST \
@@ -41,25 +46,16 @@ jobs:
               "$api/workflows/bot.yml/dispatches" -d '{"ref":"main"}'
           }
 
-          if [ "$active" -eq 0 ]; then
-            echo "nothing running: restarting the chain"
-            dispatch
-            exit 0
-          fi
-
-          # A run is queued but nothing is executing: normal for a few seconds
-          # between runs, a stuck queue after several minutes.
-          if [ "$inprog" -eq 0 ]; then
-            oldest=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="queued") | .created_at] | min // empty')
-            if [ -n "$oldest" ]; then
-              age=$(( $(date -u +%s) - $(date -u -d "$oldest" +%s) ))
-              echo "queued for ${age}s"
-              if [ "$age" -gt 420 ]; then
-                stale=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="queued") | .id] | .[0]')
-                echo "cancelling stale queued run $stale"
-                curl -s -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$stale/cancel"
-                sleep 5
-                dispatch
-              fi
+          # A run lasts ~5 minutes; 12 minutes of silence means the chain is dead.
+          if [ "$age" -gt 720 ]; then
+            stale=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="queued" or .status=="waiting") | .id] | .[0] // empty')
+            if [ -n "$stale" ]; then
+              echo "cancelling stale queued run $stale"
+              curl -s -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$stale/cancel"
+              sleep 5
             fi
+            echo "chain is dead: restarting"
+            dispatch
+          else
+            echo "chain is alive"
           fi
