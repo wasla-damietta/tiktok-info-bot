@@ -1,8 +1,9 @@
 name: tiktok-info-bot
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  # No cron here on purpose: GitHub's schedule is best-effort (it fired about once
+  # an hour) and its runs collided with the chain. watchdog.yml restarts the chain
+  # when it stops instead.
   workflow_dispatch:
     inputs:
       selftest:
