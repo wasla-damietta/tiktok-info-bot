@@ -27,7 +27,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           api="https://api.github.com/repos/$REPO/actions"
-          runs=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs?per_page=20")
+          runs=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/workflows/bot.yml/runs?per_page=20")
 
           last=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.status=="completed")] | sort_by(.updated_at) | last | .updated_at // empty')
           if [ -z "$last" ]; then
